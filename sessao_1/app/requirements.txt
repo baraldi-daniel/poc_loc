@@ -1,5 +1,0 @@
-fastapi
-uvicorn[standard]
-databricks-sdk>=0.50.0
-mcp>=1.9,<2
-httpx>=0.28
