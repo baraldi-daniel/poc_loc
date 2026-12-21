@@ -1,0 +1,17 @@
+# Gerado pelo notebook (Parte 6). Valores padrão para deploy manual.
+command: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+env:
+  - name: LZ_CATALOGO
+    value: "localiza"
+  - name: LZ_SCHEMA
+    value: "locacao"
+  - name: LZ_DOMINIO
+    value: "Localiza"
+  - name: LZ_DOMINIO_ID
+    value: "localiza-demo"
+  - name: LZ_MODELO
+    value: "databricks-claude-sonnet-5-5"
+  - name: LZ_WAREHOUSE_ID
+    valueFrom: sql-warehouse
+  - name: LZ_GENIE_SPACE_ID
+    valueFrom: genie-space

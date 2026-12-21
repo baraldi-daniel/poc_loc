@@ -1,0 +1,4 @@
+mcp>=1.9,<2
+databricks-sdk>=0.50.0
+pyyaml
+uvicorn[standard]
