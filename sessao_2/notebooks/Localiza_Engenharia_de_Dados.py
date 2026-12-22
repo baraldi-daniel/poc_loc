@@ -131,6 +131,67 @@ for pasta in ("pipeline", "dbt_localiza", "jobs", "lib", "landing_exemplo"):
     assert os.path.isdir(f"{RAIZ}/{pasta}"), f"Não achei {RAIZ}/{pasta}: rode este notebook de dentro da pasta sessao_2 do repositório."
 print(f"destino={CAT}.{SCH} · landing={LANDING_S3} · Sessão 1={ORIGEM} · warehouse={WH}")
 
+
+PARAMS = {"catalogo": CAT, "schema": SCH, "volume": VOL, "kafka_modo": KAFKA_MODO, "kafka_bootstrap": KAFKA_BOOT, "kafka_topico": TOPICO,
+          "kafka_secret_scope": KAFKA_SCOPE, "lakebase": LB_PROJ, "limite_quarentena_pct": str(LIMITE), "origem_cadastros": ORIGEM}
+
+
+def nb(chave, caminho, depende=(), **extra):
+    t = {"task_key": chave, "notebook_task": {"notebook_path": f"{RAIZ}/jobs/{caminho}", "source": "WORKSPACE",
+                                              "base_parameters": {k: f"{{{{job.parameters.{k}}}}}" for k in PARAMS}},
+         "depends_on": [d if isinstance(d, dict) else {"task_key": d} for d in depende], "max_retries": 1, "min_retry_interval_millis": 10000}
+    t.update(extra)
+    return t
+
+
+def criar_job(nome, tarefas, descricao, extra=None):
+    spec = {"name": nome, "tags": TAGS, "max_concurrent_runs": 1, "queue": {"enabled": True}, "timeout_seconds": 5400,
+            "parameters": [{"name": k, "default": v} for k, v in PARAMS.items()], "tasks": tarefas, "description": descricao,
+            "trigger": {"pause_status": "PAUSED", "file_arrival": {"url": f"{LANDING}/reservas/", "min_time_between_triggers_seconds": 600}},
+            "email_notifications": {"on_failure": [EMAIL], "on_duration_warning_threshold_exceeded": [EMAIL]},
+            "health": {"rules": [{"metric": "RUN_DURATION_SECONDS", "op": "GREATER_THAN", "value": 2400}]}, **(extra or {})}
+    jid = next((j.job_id for j in w.jobs.list(name=nome)), None)
+    if jid:
+        api("POST", "/api/2.2/jobs/reset", body={"job_id": jid, "new_settings": spec})
+    else:
+        jid = api("POST", "/api/2.2/jobs/create", body=spec)["job_id"]
+    print("job:", nome, jid)
+    displayHTML(link(f"/jobs/{jid}", f"Abrir o Job {nome} ↗"))
+    return jid
+
+
+def rodar_pipeline(pid, full_refresh=False, limite=1800):
+    upd = None
+    for _ in range(30):
+        try:
+            upd = api("POST", f"/api/2.0/pipelines/{pid}/updates", body={"full_refresh": full_refresh})["update_id"]
+            break
+        except DatabricksError as e:
+            if "active update" not in str(e).lower() and "already running" not in str(e).lower():
+                raise
+            time.sleep(20)
+    t0, estado = time.time(), None
+    while time.time() - t0 < limite:
+        estado = api("GET", f"/api/2.0/pipelines/{pid}/updates/{upd}")["update"]["state"]
+        if estado in ("COMPLETED", "FAILED", "CANCELED"):
+            break
+        time.sleep(15)
+    print(f"update {upd}: {estado} em {int(time.time() - t0)} s")
+    if estado != "COMPLETED":
+        erros = [e for e in api("GET", f"/api/2.0/pipelines/{pid}/events", query={"max_results": 50, "filter": "level='ERROR'"}).get("events", [])]
+        for ev in erros[:3]:
+            print("  ✗", (ev.get("message") or "")[:300], "|", json.dumps(ev.get("error", {}).get("exceptions", [{}])[0].get("message", ""))[:400])
+        raise RuntimeError(f"pipeline terminou em {estado}")
+    return upd
+
+
+# retomar no meio (depois de reiniciar o Python): ids do pipeline e dos Jobs, se já existirem
+PIPELINE_ID = next((p_.pipeline_id for p_ in w.pipelines.list_pipelines(filter=f"name LIKE '{PIPELINE_NOME}'") if p_.name == PIPELINE_NOME), None)
+JOB_NB_ID = next((j.job_id for j in w.jobs.list(name=JOB_NB_NOME)), None)
+JOB_ID = next((j.job_id for j in w.jobs.list(name=JOB_NOME)), None)
+APP_URL = MCP_URL = None
+RESUMO_DQX = {"pct_quarentena": "—"}
+
 # COMMAND ----------
 
 # Recomeçar do zero (opcional): apaga o que esta sessão criou — Jobs, pipeline, monitores, Real-Time Mode no Postgres,
@@ -371,34 +432,6 @@ display(q(f"""SELECT replace(arquivo_origem, '{LANDING}/', '') AS arquivo, count
 
 # COMMAND ----------
 
-PARAMS = {"catalogo": CAT, "schema": SCH, "volume": VOL, "kafka_modo": KAFKA_MODO, "kafka_bootstrap": KAFKA_BOOT, "kafka_topico": TOPICO,
-          "kafka_secret_scope": KAFKA_SCOPE, "lakebase": LB_PROJ, "limite_quarentena_pct": str(LIMITE), "origem_cadastros": ORIGEM}
-
-
-def nb(chave, caminho, depende=(), **extra):
-    t = {"task_key": chave, "notebook_task": {"notebook_path": f"{RAIZ}/jobs/{caminho}", "source": "WORKSPACE",
-                                              "base_parameters": {k: f"{{{{job.parameters.{k}}}}}" for k in PARAMS}},
-         "depends_on": [d if isinstance(d, dict) else {"task_key": d} for d in depende], "max_retries": 1, "min_retry_interval_millis": 10000}
-    t.update(extra)
-    return t
-
-
-def criar_job(nome, tarefas, descricao, extra=None):
-    spec = {"name": nome, "tags": TAGS, "max_concurrent_runs": 1, "queue": {"enabled": True}, "timeout_seconds": 5400,
-            "parameters": [{"name": k, "default": v} for k, v in PARAMS.items()], "tasks": tarefas, "description": descricao,
-            "trigger": {"pause_status": "PAUSED", "file_arrival": {"url": f"{LANDING}/reservas/", "min_time_between_triggers_seconds": 600}},
-            "email_notifications": {"on_failure": [EMAIL], "on_duration_warning_threshold_exceeded": [EMAIL]},
-            "health": {"rules": [{"metric": "RUN_DURATION_SECONDS", "op": "GREATER_THAN", "value": 2400}]}, **(extra or {})}
-    jid = next((j.job_id for j in w.jobs.list(name=nome)), None)
-    if jid:
-        api("POST", "/api/2.2/jobs/reset", body={"job_id": jid, "new_settings": spec})
-    else:
-        jid = api("POST", "/api/2.2/jobs/create", body=spec)["job_id"]
-    print("job:", nome, jid)
-    displayHTML(link(f"/jobs/{jid}", f"Abrir o Job {nome} ↗"))
-    return jid
-
-
 JOB_NB_ID = criar_job(JOB_NB_NOME, [
     nb("gerar_lote", "01_gerar_lote"),
     nb("ingestao_autoloader", "06_ingestao_autoloader", ["gerar_lote"], max_retries=2),
@@ -453,31 +486,6 @@ else:
             raise
         PIPELINE_ID = api("POST", "/api/2.0/pipelines", body={k: v for k, v in spec.items() if k != "tags"})["pipeline_id"]
 print("pipeline:", PIPELINE_ID)
-
-
-def rodar_pipeline(pid, full_refresh=False, limite=1800):
-    upd = None
-    for _ in range(30):
-        try:
-            upd = api("POST", f"/api/2.0/pipelines/{pid}/updates", body={"full_refresh": full_refresh})["update_id"]
-            break
-        except DatabricksError as e:
-            if "active update" not in str(e).lower() and "already running" not in str(e).lower():
-                raise
-            time.sleep(20)
-    t0, estado = time.time(), None
-    while time.time() - t0 < limite:
-        estado = api("GET", f"/api/2.0/pipelines/{pid}/updates/{upd}")["update"]["state"]
-        if estado in ("COMPLETED", "FAILED", "CANCELED"):
-            break
-        time.sleep(15)
-    print(f"update {upd}: {estado} em {int(time.time() - t0)} s")
-    if estado != "COMPLETED":
-        erros = [e for e in api("GET", f"/api/2.0/pipelines/{pid}/events", query={"max_results": 50, "filter": "level='ERROR'"}).get("events", [])]
-        for ev in erros[:3]:
-            print("  ✗", (ev.get("message") or "")[:300], "|", json.dumps(ev.get("error", {}).get("exceptions", [{}])[0].get("message", ""))[:400])
-        raise RuntimeError(f"pipeline terminou em {estado}")
-    return upd
 
 
 rodar_pipeline(PIPELINE_ID)
