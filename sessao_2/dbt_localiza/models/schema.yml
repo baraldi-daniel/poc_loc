@@ -1,0 +1,55 @@
+version: 2
+models:
+  - name: stg_reservas
+    description: Reservas aprovadas no DQX, uma linha por reserva.
+    columns:
+      - name: reserva_id
+        data_tests: [unique, not_null]
+  - name: dim_clientes
+    description: Clientes (versão atual) com o número de mudanças de cadastro vindas do CDC.
+    columns:
+      - name: cliente_id
+        description: Código do cliente.
+        data_tests: [unique, not_null]
+      - name: segmento
+        description: Lazer, Motorista de aplicativo, Viagem a trabalho, Corporativo ou Gestão de Frotas (mesmos da Sessão 1).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Lazer", "Motorista de aplicativo", "Viagem a trabalho", "Corporativo", "Gestão de Frotas"]
+  - name: dim_agencias
+    description: Agências de aluguel (aeroporto, bairro, shopping).
+    columns:
+      - name: agencia_id
+        data_tests: [unique, not_null]
+  - name: fct_locacoes
+    description: Uma linha por reserva com o resultado da locação (devolução, km, receita realizada). Incremental por MERGE.
+    columns:
+      - name: reserva_id
+        description: Código da reserva.
+        data_tests: [unique, not_null]
+      - name: receita_realizada
+        description: Valor cobrado na devolução (zero para canceladas, no-show e ainda não retiradas).
+      - name: canal
+        description: Canal de venda.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["App", "Site", "Agência", "Agência de viagem", "Corporativo"]
+      - name: cliente_id
+        description: Cliente da reserva.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_clientes')
+                field: cliente_id
+              config:
+                severity: warn   # clientes excluídos no CRM (DELETE no CDC) ainda têm reservas antigas
+      - name: agencia_retirada
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_agencias')
+                field: agencia_id
+  - name: mart_desempenho_agencia
+    description: Desempenho mensal por agência (volume, no-show, cancelamento, receita, ticket, km).

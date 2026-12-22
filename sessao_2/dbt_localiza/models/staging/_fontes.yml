@@ -1,0 +1,14 @@
+version: 2
+sources:
+  - name: lakehouse
+    description: Tabelas produzidas pelo pipeline declarativo (bronze → silver) e pela validação do DQX.
+    database: "{{ var('catalogo_origem') }}"
+    schema: "{{ var('schema_origem') }}"
+    tables:
+      - name: reservas_validadas
+        description: Reservas da silver aprovadas nas regras do DQX.
+      - name: silver_devolucoes
+      - name: silver_clientes
+        description: Clientes com histórico (SCD tipo 2).
+      - name: ref_agencias
+      - name: ref_grupos

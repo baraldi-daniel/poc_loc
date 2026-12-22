@@ -1,0 +1,20 @@
+name: localiza
+version: "1.0.0"
+config-version: 2
+profile: localiza
+
+# Origem = tabelas do pipeline (silver/DQX). Destino = schema informado no profile / na tarefa dbt do Job.
+vars:
+  catalogo_origem: localiza
+  schema_origem: engenharia
+
+models:
+  localiza:
+    +persist_docs:        # descrições do dbt viram comentários no Unity Catalog
+      relation: true
+      columns: true
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table
+      +tags: ["marts"]
