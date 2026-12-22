@@ -384,7 +384,8 @@ for sub in ("referencia", "reservas", "devolucoes", "clientes_cdc"):
 # MAGIC aws s3 cp devolucoes_balcao_1.csv                    <landing_s3>/devolucoes/
 # MAGIC aws s3 cp devolucoes_balcao_2_com_nota_cliente.csv   <landing_s3>/devolucoes/
 # MAGIC ```
-# MAGIC (`<landing_s3>` é o widget 03, ex.: `s3://baraldibucketext/localiza_landing`.) Depois de cada upload, rode a célula do Auto Loader abaixo:
+# MAGIC (`<landing_s3>` é o widget 03, ex.: `s3://baraldibucketext/localiza_landing`.) Depois de cada upload, rode a célula do Auto Loader abaixo.
+# MAGIC Para **repetir a demonstração**: apague os 2 CSVs no S3 e rode a célula comentada logo depois do Auto Loader (descomente antes).
 # MAGIC 1. com o primeiro arquivo, entram 20 linhas novas;
 # MAGIC 2. com o segundo, o Auto Loader **detecta a coluna nova**, para, registra o schema novo e, no reinício, `nota_cliente` passa a existir em `bronze_nb_devolucoes`.
 # MAGIC
@@ -417,6 +418,17 @@ for tentativa in (1, 2, 3):
 print("colunas de bronze_nb_devolucoes:", spark.table(f"{CAT}.{SCH}.bronze_nb_devolucoes").columns)
 display(q(f"""SELECT replace(arquivo_origem, '{LANDING}/', '') AS arquivo, count(*) AS linhas, max(ingerido_em) AS ingerido_em
               FROM {FQ}.bronze_nb_devolucoes GROUP BY 1 ORDER BY ingerido_em DESC LIMIT 10"""))
+
+# COMMAND ----------
+
+# ↺ Depois de APAGAR os CSVs de exemplo no S3 (pasta devolucoes/ da landing): descomente o bloco abaixo e rode esta célula.
+# Zera o que o Auto Loader já tinha lido deles (tabela + checkpoint) e recalcula as tabelas de devolução do pipeline,
+# para repetir a demonstração do zero. Na próxima execução, o Auto Loader relê só os lotes gerados (sem nota_cliente).
+# q(f"DROP TABLE IF EXISTS {FQ}.bronze_nb_devolucoes")
+# dbutils.fs.rm(f"/Volumes/{CAT}/{SCH}/checkpoints/job_notebooks/bronze_nb_devolucoes", True)
+# if PIPELINE_ID:  # se o pipeline já tinha lido os CSVs, recalcula só as duas tabelas de devolução
+#     api("POST", f"/api/2.0/pipelines/{PIPELINE_ID}/updates", body={"full_refresh_selection": ["bronze_devolucoes", "silver_devolucoes"]})
+# print("pronto: pode repetir o teste de upload")
 
 # COMMAND ----------
 
