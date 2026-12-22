@@ -189,7 +189,8 @@ def rodar_pipeline(pid, full_refresh=False, limite=1800):
 PIPELINE_ID = next((p_.pipeline_id for p_ in w.pipelines.list_pipelines(filter=f"name LIKE '{PIPELINE_NOME}'") if p_.name == PIPELINE_NOME), None)
 JOB_NB_ID = next((j.job_id for j in w.jobs.list(name=JOB_NB_NOME)), None)
 JOB_ID = next((j.job_id for j in w.jobs.list(name=JOB_NOME)), None)
-APP_URL = MCP_URL = None
+APP_URL = (api("GET", f"/api/2.0/apps/{APP_NOME}", ok_erros=("NOT_FOUND", "does not exist")) or {}).get("url") if APP_NOME else None
+MCP_URL = (api("GET", f"/api/2.0/apps/{MCP_NOME}", ok_erros=("NOT_FOUND", "does not exist")) or {}).get("url") if MCP_NOME else None
 RESUMO_DQX = {"pct_quarentena": "—"}
 
 # COMMAND ----------
